@@ -1,0 +1,414 @@
+
+<!doctype html>
+<html lang="en-us">
+<head>
+  <base href="https://cdn.jsdelivr.net/gh/selenite-cc/ddlc-port@main/">
+
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+  <title>Doki Doki Literature Club!</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <link rel="manifest" href="manifest.json" crossorigin="use-credentials">
+  <link rel="icon" href="icons/icon-72x72.png" sizes="72x72" type="image/png">
+  <meta name="theme-color" content="#000">
+
+  <style>
+    html {
+      background: #444;
+      font-family: sans-serif;
+    }
+
+    body, html {
+      margin: 0;
+      overscroll-behavior: none;
+    }
+
+    #canvas, #overlayDiv {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+    }
+
+    #canvas {
+      background: #000;
+    }
+
+    .visible {
+      visibility: visible;
+      opacity: 1;
+      transition: opacity .1s linear;
+    }
+
+    .hidden {
+      visibility: hidden;
+      opacity: 0;
+      transition: visibility 0s .25s, opacity .25s linear;
+    }
+
+    #statusDiv, #inputDiv {
+      background: rgba(0, 0, 0, .75);
+      width: 50%;
+      margin: auto;
+      min-width: 340px;
+      padding: 10px;
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      border-radius: 0 0 5px 5px;
+    }
+
+    #statusTextDiv {
+      overflow: auto;
+      max-height: 40vh;
+      color: #ccc;
+      font-size: 14px;
+    }
+
+    #statusProgress {
+      display: none;
+      width: 100%;
+    }
+
+    #inputDiv {
+      width: 65%;
+      padding-left: 10px;
+      padding-right: 20px;
+    }
+
+    #inputPrompt {
+      color: #eee;
+      font-size: 150%;
+      margin: 1em 0;
+    }
+
+    #inputText {
+      width: 100%;
+      font-size: 175%;
+      padding: 5px;
+      background: inherit;
+      color: #eee;
+    }
+
+    #inputText:focus {
+      color: white;
+    }
+
+    #ContextContainer {
+      position: absolute;
+      left: 0;
+      top: 0;
+      color: white;
+    }
+
+    #ContextContainer.shown {
+      background: rgba(0, 0, 0, .5);
+      border-radius: 0 0 5px 0;
+    }
+
+    #ContextButton {
+      text-decoration: none;
+      color: lightgrey;
+      font-size: xx-large;
+      cursor: pointer;
+      user-select: none;
+      padding: 10px;
+      opacity: .75;
+    }
+
+    #ContextMenu a {
+      text-decoration: none;
+      color: lightgrey;
+      background: #444;
+      height: 48px;
+      width: 250px;
+      border-radius: 5px;
+      border: 1px solid lightgrey;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 5px;
+    }
+
+    #ContextMenu a:hover {
+      background: #666;
+      color: white;
+    }
+
+    #presplash {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    #loading-text {
+      position: absolute;
+      z-index: 10;
+      top: 15px;
+      left: 0;
+      width: 100%;
+      text-align: center;
+      font-family: cursive;
+      font-size: 32px;
+      font-weight: bold;
+      background: linear-gradient(
+        270deg,
+        #ff0000,
+        #ff7f00,
+        #ffff00,
+        #00ff00,
+        #0000ff,
+        #4b0082,
+        #8f00ff
+      );
+      background-size: 400% 400%;
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      animation: rainbow 3s ease infinite;
+    }
+
+    @keyframes rainbow {
+      0% { background-position: 0% 50%; }
+      50% { background-position: 100% 50%; }
+      100% { background-position: 0% 50%; }
+    }
+  </style>
+</head>
+
+<body>
+  <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+  <div id="overlayDiv"></div>
+
+  <img id="presplash" src="web-presplash.jpg">
+
+  <div id="ContextContainer">
+    <a id="ContextButton">&#8801;</a><br>
+    <div id="ContextMenu" style="display:none">
+      <input id="ID_SavegamesImport" type="file"
+        onchange="onSavegamesImport(this)"
+        accept="application/zip"
+        style="display:none">
+      <a href="javascript:document.getElementById('ID_SavegamesImport').click()">Import Saves</a>
+      <a href="javascript:onSavegamesExport()">Export Saves</a>
+      <a href="javascript:FSDownload('/log.txt','text/plain')">Download Log</a>
+      <a href="https://selenite.cc/" target="_blank">ported by selenite.cc</a>
+    </div>
+  </div>
+
+  <div id="statusDiv" class="hidden">
+    <div id="statusTextDiv"></div>
+    <progress id="statusProgress" value="0" max="100"></progress>
+  </div>
+
+  <div id="inputDiv" class="hidden">
+    <form id="inputForm">
+      <div id="inputPrompt"></div>
+      <input id="inputText" type="text">
+    </form>
+  </div>
+
+  <div id="loading-text">LOADING...</div>
+
+  <script>
+    const loadingText = document.querySelector("#loading-text");
+    const baseElement = document.querySelector("base");
+
+    const CDN_URLS = [
+      "https://cdn.jsdelivr.net/gh/selenite-cc/ddlc-port@main/",
+      "https://raw.githack.com/selenite-cc/ddlc-port/main/",
+      "https://raw.githubusercontent.com/selenite-cc/ddlc-port/main/"
+    ];
+
+    let currentCDN = 0;
+    let loadedBytes = 0;
+
+    function setCDN(index) {
+      currentCDN = index;
+      baseElement.href = CDN_URLS[index];
+    }
+
+    async function fetchWithProgress(url) {
+      const resolvedURL = new URL(url, baseElement.href);
+
+      const response = await fetch(resolvedURL);
+
+      if (!response.ok) {
+        throw new Error(
+          `Failed to load ${resolvedURL}: ${response.status}`
+        );
+      }
+
+      if (!response.body) {
+        throw new Error("Response has no readable body");
+      }
+
+      const reader = response.body.getReader();
+      const chunks = [];
+      let received = 0;
+
+      while (true) {
+        const { done, value } = await reader.read();
+
+        if (done) break;
+
+        received += value.length;
+        loadedBytes += value.length;
+        chunks.push(value);
+
+        loadingText.textContent =
+          `LOADING... ${(loadedBytes / 1048576).toFixed(2)} MB`;
+      }
+
+      const buffer = new Uint8Array(received);
+      let offset = 0;
+
+      for (const chunk of chunks) {
+        buffer.set(chunk, offset);
+        offset += chunk.length;
+      }
+
+      return buffer.buffer;
+    }
+
+    async function mergeFiles(fileParts, cacheKey) {
+      const cache = await caches.open("ddlc-cache");
+
+      const cachedResponse = await cache.match(cacheKey);
+
+      if (cachedResponse) {
+        const blob = await cachedResponse.blob();
+        return URL.createObjectURL(blob);
+      }
+
+      const buffers = await Promise.all(
+        fileParts.map(part => fetchWithProgress(part))
+      );
+
+      const mergedBlob = new Blob(buffers);
+
+      await cache.put(
+        cacheKey,
+        new Response(mergedBlob)
+      );
+
+      return URL.createObjectURL(mergedBlob);
+    }
+
+    function getParts(file, start, end) {
+      const parts = [];
+
+      for (let i = start; i <= end; i++) {
+        parts.push(`${file}.part${i}`);
+      }
+
+      return parts;
+    }
+
+    async function loadFiles() {
+      const files = [
+        {
+          parts: getParts("game.zip", 1, 12),
+          key: "game.zip"
+        },
+        {
+          parts: getParts("renpy.wasm", 1, 2),
+          key: "renpy.wasm"
+        }
+      ];
+
+      const results = await Promise.all(
+        files.map(file => mergeFiles(file.parts, file.key))
+      );
+
+      return results;
+    }
+
+    (async () => {
+      try {
+        let results;
+
+        try {
+          loadingText.textContent = "LOADING... (CDN 1)";
+          setCDN(0);
+          results = await loadFiles();
+
+        } catch (error) {
+          console.warn("jsDelivr failed. Switching CDN:", error);
+
+          loadingText.textContent = "SWITCHING CDN...";
+          loadedBytes = 0;
+
+          // Discard potentially incomplete cache entries.
+          const cache = await caches.open("ddlc-cache");
+          await cache.delete("game.zip");
+          await cache.delete("renpy.wasm");
+
+          setCDN(1);
+
+          loadingText.textContent = "LOADING... (CDN 2)";
+          results = await loadFiles();
+        }
+
+        const [gameZipUrl, renpyWasmUrl] = results;
+
+        window.gameZipUrl = gameZipUrl;
+        window.prebundle = renpyWasmUrl;
+
+        // Intercept fetch requests for Ren'Py WASM.
+        const originalFetch = window.fetch;
+
+        window.fetch = function(input, init) {
+          const url = typeof input === "string"
+            ? input
+            : input.url;
+
+          if (url.includes("renpy.wasm")) {
+            return originalFetch.call(
+              window,
+              window.prebundle,
+              init
+            );
+          }
+
+          return originalFetch.call(window, input, init);
+        };
+
+        loadingText.textContent = "STARTING GAME...";
+
+        // Load scripts sequentially.
+        const renpypre = document.createElement("script");
+        renpypre.src = "renpy-pre.js";
+
+        await new Promise((resolve, reject) => {
+          renpypre.onload = resolve;
+          renpypre.onerror = reject;
+          document.body.appendChild(renpypre);
+        });
+
+        const renpy = document.createElement("script");
+        renpy.src = "renpy.js";
+
+        await new Promise((resolve, reject) => {
+          renpy.onload = resolve;
+          renpy.onerror = reject;
+          document.body.appendChild(renpy);
+        });
+
+        loadingText.remove();
+
+      } catch (error) {
+        console.error(error);
+        loadingText.textContent =
+          "LOADING FAILED - CHECK CONSOLE";
+      }
+    })();
+  </script>
+</body>
+</html>
